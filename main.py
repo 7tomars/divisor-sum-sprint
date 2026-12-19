@@ -6,7 +6,9 @@ Strategy, in order of how much work each stage saves:
    primorial (the product of those primes) instead of 168 trial
    divisions.  The gcd says exactly which small primes occur; each is
    then divided out with its full exponent.
-2. A perfect square is reduced to its root (exponents double) with
+2. A leftover below 1000^2 with no factor below 1000 is necessarily
+   prime, so it skips the square test and Miller-Rabin entirely.
+   A perfect square is reduced to its root (exponents double) with
    math.isqrt, and a perfect cube to its cube root (exponents triple).
    This turns squares/cubes of large primes -- the most expensive
    inputs for Pollard's rho -- into a primality test on the root.
@@ -68,6 +70,7 @@ def is_prime(n):
 
 def pollard(n):
     """Return a nontrivial factor of the composite n (Brent's rho)."""
+    gcd_local = gcd
     c = 3
     while True:
         y = 2
@@ -78,16 +81,19 @@ def pollard(n):
         ys = y
         while g == 1 and r <= 1 << 22:
             x = y
-            for _ in range(r):
+            steps = r
+            while steps:
                 y = (y * y + c) % n
+                steps -= 1
             k = 0
             while k < r and g == 1:
                 ys = y
                 cnt = 128 if r - k > 128 else r - k
-                for _ in range(cnt):
+                while cnt:
                     y = (y * y + c) % n
                     q = q * (x - y) % n
-                g = gcd(q, n)
+                    cnt -= 1
+                g = gcd_local(q, n)
                 k += 128
             r <<= 1
         if g == n:
@@ -95,7 +101,7 @@ def pollard(n):
             g = 1
             while g == 1:
                 ys = (ys * ys + c) % n
-                g = gcd(x - ys, n)
+                g = gcd_local(x - ys, n)
         if 1 < g < n:
             return g
         # This polynomial cycled without revealing a factor; try another.
@@ -144,6 +150,13 @@ def sigma(x):
     while stack:
         m, mult = stack.pop()
         if m == 1:
+            continue
+        if m < 1000000:
+            # No divisor of m is below 1000 (small factors were stripped
+            # above, and every stack item divides that stripped x), so a
+            # composite m would need a factor <= sqrt(m) < 1000.  Hence
+            # m is prime: skip the square test and Miller-Rabin.
+            factors[m] = factors.get(m, 0) + mult
             continue
         r = isqrt(m)
         if r * r == m:
